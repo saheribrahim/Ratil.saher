@@ -186,16 +186,14 @@
         audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
       });
       if (session !== activeSession) return;
-      await loadModel();
       if (session !== activeSession) return;
 
+      // Start capturing immediately; do not make the microphone wait for the
+      // large local Whisper model to finish loading.
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) throw new Error("المتصفح لا يدعم تحليل الصوت المطلوب.");
       audioContext = new AudioCtx();
       await audioContext.resume();
-      if (window.RatilTajweedAudio && el("tjw") && el("tjw").checked) {
-        await window.RatilTajweedAudio.begin(audioContext.sampleRate);
-      }
       inputNode = audioContext.createMediaStreamSource(mediaStream);
       processorNode = audioContext.createScriptProcessor(4096, 1, 1);
       muteNode = audioContext.createGain();
@@ -205,7 +203,24 @@
       processorNode.connect(muteNode);
       muteNode.connect(audioContext.destination);
       isCapturing = true;
-      status("الميكروفون يعمل. اقرأ بوضوح، وسيتعرف رتّل على المقاطع بعد الوقفات القصيرة.");
+      status("الميكروفون يعمل الآن. جهّز رتّل محرك التعرّف في الخلفية؛ ابدأ القراءة بعد ظهور رسالة الجاهزية.");
+
+      // Initialize the audio Tajweed SDK independently so it can start as
+      // soon as the microphone graph is live.
+      if (window.RatilTajweedAudio && el("tjw") && el("tjw").checked) {
+        window.RatilTajweedAudio.begin(audioContext.sampleRate).catch(error => {
+          console.error("TajweedFormer initialization:", error);
+        });
+      }
+
+      // Load Whisper in the background. Segment processing also awaits this
+      // promise, so recognition begins as soon as the model is ready.
+      loadModel().catch(error => {
+        console.error("Ratil Quran model loading:", error);
+        if (session === activeSession && isCapturing) {
+          status("تعذّر تجهيز نموذج التعرّف. راجع ملفات المحرك واتصال الصفحة.", true);
+        }
+      });
     } catch (error) {
       console.error("Ratil Quran AI start error:", error);
       stop();
