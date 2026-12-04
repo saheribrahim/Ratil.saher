@@ -57,7 +57,7 @@ $("imp").onclick = () => $("file").click();
 const MID = {"حفص عن عاصم": 1, "ورش": 4, "قالون": 7, "الدوري": 6, "السوسي": 10, "شعبة": 9, "البزي": 5, "قنبل": 8};
 
 // Versioned Quranpedia cache: reject stale text that does not preserve word separators.
-const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v14_all_riwayat_loader";
+const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v15_all_riwayat_working";
 
 function normalizeQuranText(text) {
   return String(text || "")
@@ -96,7 +96,7 @@ function hasSeparatedQuranWords(data) {
   // by riwaya, so do not apply Hafs-specific exact/minimum word counts.
   return fatiha.slice(0, 7).every(rawVerse => {
     const verse = normalizeQuranText(rawVerse);
-    return verse.length > 0 && /\\s/u.test(verse);
+    return verse.length > 0 && verse.split(" ").filter(Boolean).length >= 2;
   });
 }
 
