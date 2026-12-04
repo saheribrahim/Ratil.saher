@@ -57,7 +57,7 @@ $("imp").onclick = () => $("file").click();
 const MID = {"حفص عن عاصم": 1, "ورش": 4, "قالون": 7, "الدوري": 6, "السوسي": 10, "شعبة": 9, "البزي": 5, "قنبل": 8};
 
 // Versioned Quranpedia cache: reject stale text that does not preserve word separators.
-const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v11_verified_all_verses";
+const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v12_verified_word_boundaries";
 
 function normalizeQuranText(text) {
   return String(text || "")
@@ -90,7 +90,6 @@ function setQuranpediaFont(name, sourceFont) {
 
 function hasSeparatedQuranWords(data) {
   const fatiha = data && data[1];
-  // Check all Al-Fatiha ayahs for the expected word boundaries.
   const minimumWords = [4, 4, 2, 3, 4, 3, 9];
   if (!Array.isArray(fatiha) || fatiha.length < minimumWords.length) return false;
 
@@ -101,7 +100,7 @@ function hasSeparatedQuranWords(data) {
   });
   if (!fatihaValid) return false;
 
-  // Reject any verse that appears to contain several joined words in one token.
+  // Reject cached ayahs that are likely several Quranic words joined into one token.
   for (const surah of Object.values(data)) {
     if (!Array.isArray(surah)) return false;
     for (const rawVerse of surah) {
