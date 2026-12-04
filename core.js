@@ -5,10 +5,10 @@
 const $ = id => document.getElementById(id);
 const norm = s => String(s || "")
   .normalize("NFC")
-  .replace(/[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]/g, "")
+  .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
   .replace(/[أإآٱ]/g, "ا")
   .replace(/ى/g, "ي")
-  .replace(/[^\\u0621-\\u064A]/g, "");
+  .replace(/[^\u0621-\u064A]/g, "");
 
 function sim(a, b) {
   if (a === b) return 1;
