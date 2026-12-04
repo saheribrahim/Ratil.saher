@@ -32,7 +32,7 @@ jobs:
             echo "Missing repository secret: QURANLAB_WEB_KEY" >&2
             exit 1
           fi
-          node -e 'const fs=require("fs"); const key=process.env.QURANLAB_WEB_KEY; fs.writeFileSync("tajweed-ai-config.js", "window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: " + JSON.stringify(key) + " });\\n");'
+          node -e 'const fs=require("fs"); const key=process.env.QURANLAB_WEB_KEY; fs.writeFileSync("tajweed-ai-config.js", "window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: " + JSON.stringify(key) + " });\n");'
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
