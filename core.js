@@ -130,7 +130,7 @@ function load() {
     // Split the source text into individual Quranic words.
     const verseWords = String(v || "")
       .normalize("NFC")
-      .split(/[\\p{White_Space}\\u200B\\u200C\\u2060\\uFEFF]+/u)
+      .split(/[\p{White_Space}\u200B\u200C\u2060\uFEFF]+/u)
       .filter(Boolean);
 
     let hasPreviousWord = false;
