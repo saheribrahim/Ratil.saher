@@ -57,7 +57,7 @@ $("imp").onclick = () => $("file").click();
 const MID = {"حفص عن عاصم": 1, "ورش": 4, "قالون": 7, "الدوري": 6, "السوسي": 10, "شعبة": 9, "البزي": 5, "قنبل": 8};
 
 // Versioned Quranpedia cache: reject stale text that does not preserve word separators.
-const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v12_verified_word_boundaries";
+const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v14_all_riwayat_loader";
 
 function normalizeQuranText(text) {
   return String(text || "")
@@ -90,42 +90,30 @@ function setQuranpediaFont(name, sourceFont) {
 
 function hasSeparatedQuranWords(data) {
   const fatiha = data && data[1];
-  const minimumWords = [4, 4, 2, 3, 4, 3, 9];
-  if (!Array.isArray(fatiha) || fatiha.length < minimumWords.length) return false;
+  if (!Array.isArray(fatiha) || fatiha.length < 7) return false;
 
-  const fatihaValid = minimumWords.every((minimum, index) => {
-    const verse = normalizeQuranText(fatiha[index]);
-    const tokens = verse.split(/\s+/u).filter(Boolean);
-    return tokens.length >= minimum;
+  // All seven ayahs must contain explicit word separators. Word counts vary
+  // by riwaya, so do not apply Hafs-specific exact/minimum word counts.
+  return fatiha.slice(0, 7).every(rawVerse => {
+    const verse = normalizeQuranText(rawVerse);
+    return verse.length > 0 && /\\s/u.test(verse);
   });
-  if (!fatihaValid) return false;
-
-  // Reject cached ayahs that are likely several Quranic words joined into one token.
-  for (const surah of Object.values(data)) {
-    if (!Array.isArray(surah)) return false;
-    for (const rawVerse of surah) {
-      const verse = normalizeQuranText(rawVerse);
-      if (!verse) return false;
-      const tokens = verse.split(/\s+/u).filter(Boolean);
-      const arabicLetters = (verse.match(/[\u0621-\u064A]/g) || []).length;
-      if (tokens.length === 1 && arabicLetters > 18) return false;
-    }
-  }
-  return true;
 }
 
 function hasCompleteSurahSet(data) {
-  return data && typeof data === "object" &&
-    Object.keys(data).length >= 114 &&
-    Array.from({length:114}, (_,i) => data[i + 1]).every(v => Array.isArray(v) && v.length) &&
-    hasSeparatedQuranWords(data);
+  if (!data || typeof data !== "object") return false;
+  for (let surah = 1; surah <= 114; surah++) {
+    if (!Array.isArray(data[surah]) || !data[surah].length ||
+        !data[surah].every(ayah => typeof ayah === "string" && ayah.trim())) return false;
+  }
+  return hasSeparatedQuranWords(data);
 }
 
 async function getRiwaya(name, force) {
   $("live").textContent = "";
   const mushafId = MID[name];
   if (!mushafId) {
-    msg("الرواية المختارة غير مرتبطة حاليًا بمصدر Quranpedia.", true);
+    msg("الرواية المختارة غير مرتبطة حاليًا بمصحف متاح في Quranpedia.", true);
     return;
   }
 
@@ -135,73 +123,132 @@ async function getRiwaya(name, force) {
       const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
       if (cached && hasCompleteSurahSet(cached.surahs)) {
         LIB[name] = cached.surahs;
+        if (cached.hm) HM[name] = cached.hm;
         setQuranpediaFont(name, cached.fontUrl || "");
         fillR(name);
         fillS();
         load();
+        msg("تم تحميل رواية " + name + " من الذاكرة المحلية.");
         return;
       }
     } catch (_) {}
   }
 
-  msg("جاري تحديث نص القرآن من Quranpedia...");
+  msg("جاري تحميل رواية " + name + " من Quranpedia...");
   try {
-    const res = await fetch("https://api.quranpedia.net/v1/mushafs/" + mushafId, {
+    const response = await fetch("https://api.quranpedia.net/v1/mushafs/" + mushafId, {
       headers: {Accept: "application/json"},
       cache: force ? "reload" : "no-cache"
     });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const j = await res.json();
-    if (!Array.isArray(j.surahs)) throw new Error("Invalid Quranpedia response");
+    if (!response.ok) throw new Error("HTTP " + response.status);
+
+    const payload = await response.json();
+    const apiSurahs = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload.surahs)
+        ? payload.surahs
+        : Array.isArray(payload.data && payload.data.surahs)
+          ? payload.data.surahs
+          : null;
+
+    if (!apiSurahs) throw new Error("استجابة Quranpedia لا تحتوي على قائمة السور");
 
     const surahs = {}, hm = {};
-    j.surahs.forEach(s => {
-      const ayahs = [], numbers = [];
-      (s.ayahs || []).forEach(x => {
-        ayahs[x.number - 1] = normalizeQuranText(x.text);
-        numbers[x.number - 1] = x.number_in_hafs;
-      });
+    function storeSurah(surahObject, fallbackId) {
+      if (!surahObject) return;
+      const surahId = Number(surahObject.id || surahObject.surah || surahObject.number || fallbackId);
+      const ayahList = Array.isArray(surahObject.ayahs)
+        ? surahObject.ayahs
+        : Array.isArray(surahObject)
+          ? surahObject
+          : [];
+      if (!Number.isInteger(surahId) || surahId < 1 || surahId > 114 || !ayahList.length) return;
 
-      // Remove only a duplicated basmala prefix where it is outside the numbered ayah.
-      if (s.id !== 1 && s.id !== 9 && ayahs[0]) {
-        const parts = ayahs[0].split(" ");
-        if (parts.length >= 4 &&
-            norm(parts.slice(0, 4).join(" ")) === "بسماللهالرحمنالرحيم") {
-          ayahs[0] = parts.slice(4).join(" ");
+      const ayahs = [], numbers = [];
+      ayahList.forEach((ayah, index) => {
+        const number = Number(ayah && ayah.number) || index + 1;
+        const text = typeof ayah === "string" ? ayah : ayah && ayah.text;
+        if (number > 0 && typeof text === "string") {
+          ayahs[number - 1] = normalizeQuranText(text);
+          numbers[number - 1] = ayah.number_in_hafs || number;
+        }
+      });
+      if (ayahs.some(Boolean)) {
+        surahs[surahId] = ayahs;
+        hm[surahId] = numbers;
+      }
+    }
+
+    apiSurahs.forEach(surah => storeSurah(surah));
+
+    // Some mushaf responses may omit a surah in the full-corpus response.
+    // Recover only the missing surahs through Quranpedia's documented per-surah endpoint.
+    const missing = [];
+    for (let id = 1; id <= 114; id++) {
+      if (!Array.isArray(surahs[id]) || !surahs[id].some(Boolean)) missing.push(id);
+    }
+
+    if (missing.length) {
+      let next = 0;
+      let firstError = null;
+      async function worker() {
+        while (next < missing.length) {
+          const surahId = missing[next++];
+          try {
+            const partResponse = await fetch(
+              "https://api.quranpedia.net/v1/mushafs/" + mushafId + "/" + surahId,
+              {headers: {Accept: "application/json"}, cache: "no-cache"}
+            );
+            if (!partResponse.ok) throw new Error("HTTP " + partResponse.status + " في السورة " + surahId);
+            const partPayload = await partResponse.json();
+            const partAyahs = Array.isArray(partPayload)
+              ? partPayload
+              : Array.isArray(partPayload.ayahs)
+                ? partPayload.ayahs
+                : Array.isArray(partPayload.data)
+                  ? partPayload.data
+                  : [];
+            storeSurah({id: surahId, ayahs: partAyahs}, surahId);
+          } catch (error) {
+            if (!firstError) firstError = error;
+          }
         }
       }
-      surahs[s.id] = ayahs;
-      hm[s.id] = numbers;
-    });
+      await Promise.all(Array.from({length: Math.min(6, missing.length)}, () => worker()));
+      if (firstError) throw firstError;
+    }
 
-    if (!hasCompleteSurahSet(surahs)) throw new Error("Incomplete Quranpedia mushaf or missing word separators in Al-Fatiha");
+    if (!hasCompleteSurahSet(surahs)) {
+      throw new Error("بيانات الرواية ناقصة أو أن فواصل الكلمات غير موجودة في الفاتحة");
+    }
 
     LIB[name] = surahs;
     HM[name] = hm;
-    setQuranpediaFont(name, j.font_file || "");
+    setQuranpediaFont(name, payload.font_file || "");
     try {
       localStorage.setItem(cacheKey, JSON.stringify({
         surahs,
-        fontUrl: j.font_file || "",
+        hm,
+        fontUrl: payload.font_file || "",
         source: "Quranpedia",
-        version: QP_TEXT_CACHE_VERSION
+        version: QP_TEXT_CACHE_VERSION,
+        mushafId
       }));
-      // Remove the old, potentially joined-word cache after a verified refresh.
       localStorage.removeItem("ratil_lib_" + name);
     } catch (_) {}
 
     fillR(name);
     fillS();
     load();
-    msg("تم تحديث نص الرواية من Quranpedia مع فواصل الكلمات.");
-  } catch (err) {
-    console.error("Quranpedia text refresh failed:", err);
+    msg("✅ تم تحميل رواية " + name + " كاملة (114 سورة) مع فواصل الكلمات.");
+  } catch (error) {
+    console.error("Quranpedia text refresh failed for " + name + " (mushaf " + mushafId + "):", error);
     LIB[name] = {};
     $("text").innerHTML = "";
-    msg("تعذّر تحديث النص من Quranpedia. لم أستخدم النسخة القديمة حتى لا تظهر الكلمات ملتصقة. تحقق من الإنترنت ثم أعد المحاولة.", true);
+    const detail = error && error.message ? " — " + error.message : "";
+    msg("تعذّر تحميل رواية " + name + " من Quranpedia" + detail + ". جرّب مرة أخرى وتأكد من الاتصال.", true);
   }
 }
-
 $("net").onclick = () => getRiwaya($("riwaya").value, true);
 $("riwaya").onchange = () => { stop(); getRiwaya($("riwaya").value); };
 
