@@ -130,24 +130,31 @@ function load() {
     // Split the source text into individual Quranic words.
     const verseWords = String(v || "")
       .normalize("NFC")
-      .split(/[\p{White_Space}\u200B\u200C\u2060\uFEFF]+/u)
+      .split(/[\\p{White_Space}\\u200B\\u200C\\u2060\\uFEFF]+/u)
       .filter(Boolean);
 
+    let hasPreviousWord = false;
     verseWords.forEach(t => {
       const n = norm(t);
 
       // Keep an isolated Quranic mark attached to the previous word.
-      if (!n && words.length && words[words.length - 1].el.parentNode === line) {
-        words[words.length - 1].t += t;
-        words[words.length - 1].el.textContent += t;
+      if (!n) {
+        if (hasPreviousWord && words.length && words[words.length - 1].el.parentNode === line) {
+          words[words.length - 1].t += t;
+          words[words.length - 1].el.textContent += t;
+        }
         return;
       }
+
+      // Add a real text-space between word spans (not only a visual CSS gap).
+      if (hasPreviousWord) line.appendChild(document.createTextNode(" "));
 
       const s = document.createElement("span");
       s.className = "w todo";
       s.textContent = t;
       line.appendChild(s);
       words.push({ el: s, n, t, v: vi });
+      hasPreviousWord = true;
     });
 
     const num = document.createElement("span");
