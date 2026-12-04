@@ -141,6 +141,9 @@
   function captureBlock(samples, session) {
     if (!isCapturing || session !== activeSession) return;
     const copy = new Float32Array(samples);
+    if (window.RatilTajweedAudio && el("tjw") && el("tjw").checked) {
+      try { window.RatilTajweedAudio.push(copy); } catch (error) { console.warn("Tajweed audio push:", error); }
+    }
     let power = 0;
     for (let i = 0; i < copy.length; i++) power += copy[i] * copy[i];
     const rms = Math.sqrt(power / Math.max(1, copy.length));
@@ -190,6 +193,9 @@
       if (!AudioCtx) throw new Error("المتصفح لا يدعم تحليل الصوت المطلوب.");
       audioContext = new AudioCtx();
       await audioContext.resume();
+      if (window.RatilTajweedAudio && el("tjw") && el("tjw").checked) {
+        await window.RatilTajweedAudio.begin(audioContext.sampleRate);
+      }
       inputNode = audioContext.createMediaStreamSource(mediaStream);
       processorNode = audioContext.createScriptProcessor(4096, 1, 1);
       muteNode = audioContext.createGain();
@@ -213,6 +219,9 @@
     const session = activeSession;
     if (isStarting) activeSession++;
     isCapturing = false;
+    if (window.RatilTajweedAudio) {
+      window.RatilTajweedAudio.end().catch(error => console.warn("Tajweed audio finish:", error));
+    }
     if (speechStarted && segmentParts.length) flushSegment(session);
     if (processorNode) {
       processorNode.onaudioprocess = null;
@@ -232,5 +241,13 @@
     silenceMs = 0;
   }
 
-  window.RatilQuranAI = { start, stop, whenIdle: () => queue, modelName: MODEL_ID };
+  window.RatilQuranAI = {
+    start,
+    stop,
+    whenIdle: async () => {
+      await queue;
+      if (window.RatilTajweedAudio) await window.RatilTajweedAudio.whenIdle();
+    },
+    modelName: MODEL_ID
+  };
 })();
