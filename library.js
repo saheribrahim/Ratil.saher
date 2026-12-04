@@ -57,7 +57,7 @@ $("imp").onclick = () => $("file").click();
 const MID = {"حفص عن عاصم": 1, "ورش": 4, "قالون": 7, "الدوري": 6, "السوسي": 10, "شعبة": 9, "البزي": 5, "قنبل": 8};
 
 // Versioned Quranpedia cache: reject stale text that does not preserve word separators.
-const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v10_all_fatiha_words";
+const QP_TEXT_CACHE_VERSION = "ratil_qp_20261204_v11_verified_all_verses";
 
 function normalizeQuranText(text) {
   return String(text || "")
@@ -90,15 +90,29 @@ function setQuranpediaFont(name, sourceFont) {
 
 function hasSeparatedQuranWords(data) {
   const fatiha = data && data[1];
-  // Check every Al-Fatiha ayah so a partially joined cached text cannot pass.
+  // Check all Al-Fatiha ayahs for the expected word boundaries.
   const minimumWords = [4, 4, 2, 3, 4, 3, 9];
   if (!Array.isArray(fatiha) || fatiha.length < minimumWords.length) return false;
 
-  return minimumWords.every((minimum, index) => {
+  const fatihaValid = minimumWords.every((minimum, index) => {
     const verse = normalizeQuranText(fatiha[index]);
-    const tokens = verse.split(/\\s+/u).filter(Boolean);
+    const tokens = verse.split(/\s+/u).filter(Boolean);
     return tokens.length >= minimum;
   });
+  if (!fatihaValid) return false;
+
+  // Reject any verse that appears to contain several joined words in one token.
+  for (const surah of Object.values(data)) {
+    if (!Array.isArray(surah)) return false;
+    for (const rawVerse of surah) {
+      const verse = normalizeQuranText(rawVerse);
+      if (!verse) return false;
+      const tokens = verse.split(/\s+/u).filter(Boolean);
+      const arabicLetters = (verse.match(/[\u0621-\u064A]/g) || []).length;
+      if (tokens.length === 1 && arabicLetters > 18) return false;
+    }
+  }
+  return true;
 }
 
 function hasCompleteSurahSet(data) {
