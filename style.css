@@ -139,4 +139,4 @@ label.tg { display: flex; gap: 6px; align-items: center; font-size: 14px; color:
 @media(max-width:520px){.tj-report-row{grid-template-columns:1fr;gap:5px}.tj-report-word{font-size:24px}}
 
 
-@media(max-width:520px){:root{--qsize:29px}#text{line-height:2.35}#text .v{column-gap:.24em;row-gap:.04em;margin-bottom:8px;padding:0 2px 6px}.surah-title{margin-bottom:10px}}
+@media(max-width:520px){:root{--qsize:34px}#text{line-height:2.35}#text .v{column-gap:.24em;row-gap:.04em;margin-bottom:8px;padding:0 2px 6px}.surah-title{margin-bottom:10px}}
