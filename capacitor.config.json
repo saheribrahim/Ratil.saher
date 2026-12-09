@@ -1,0 +1,14 @@
+{
+  "appId": "com.ratil.quran",
+  "appName": "Ratil",
+  "webDir": "www",
+  "server": {
+    "url": "https://saheribrahim.github.io/Ratil.saher/",
+    "cleartext": false,
+    "allowNavigation": [
+      "saheribrahim.github.io",
+      "*.supabase.co",
+      "web.quranlab.ai"
+    ]
+  }
+}
