@@ -24,19 +24,16 @@ jobs:
       - name: Check out Ratil
         uses: actions/checkout@v4
 
-      - name: Prepare Quran Lab Web configuration
+      - name: Prepare optional Quran Lab Web configuration
         env:
           QURANLAB_WEB_KEY: ${{ secrets.QURANLAB_WEB_KEY }}
         run: |
-          if [ -z "$QURANLAB_WEB_KEY" ]; then
-            echo "Missing repository secret: QURANLAB_WEB_KEY" >&2
-            exit 1
+          if [[ "$QURANLAB_WEB_KEY" == qlk_v1_* ]] && [[ "$QURANLAB_WEB_KEY" != *"..."* ]]; then
+            node -e 'const fs=require("fs"); const key=process.env.QURANLAB_WEB_KEY; fs.writeFileSync("tajweed-ai-config.js", "window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: " + JSON.stringify(key) + " });\\n");'
+          else
+            echo "Quran Lab key is missing or incomplete; deploying Ratil with audio tajweed analysis disabled."
+            printf '%s\\n' 'window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: "" });' > tajweed-ai-config.js
           fi
-          if [[ "$QURANLAB_WEB_KEY" != qlk_v1_* ]] || [[ "$QURANLAB_WEB_KEY" == *"..."* ]]; then
-            echo "QURANLAB_WEB_KEY is not a complete Quran Lab Web key (expected qlk_v1_...)." >&2
-            exit 1
-          fi
-          node -e 'const fs=require("fs"); const key=process.env.QURANLAB_WEB_KEY; fs.writeFileSync("tajweed-ai-config.js", "window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: " + JSON.stringify(key) + " });\n");'
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
