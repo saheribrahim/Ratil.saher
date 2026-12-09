@@ -109,9 +109,14 @@
         const result = await model(pcm);
         if (session !== activeSession) return;
         const transcript = result && typeof result.text === "string" ? result.text : "";
+        console.info("Ratil Quran transcript:", transcript || "(empty)", "audio seconds:", (pcm.length / 16000).toFixed(2));
         if (transcript.trim()) {
           sendTranscript(transcript, session);
-          status("تم تحليل المقطع ومقارنة الكلمات. أكمل القراءة أو أوقف الميكروفون.");
+          status("سمع رتّل: " + transcript + " — تمت مقارنة الكلمات.");
+        } else {
+          const live = el("live");
+          if (live) live.textContent = "لم يتمكن المحرك من تمييز كلمات واضحة في هذا المقطع. جرّب القراءة بصوت أوضح وبجملة قصيرة.";
+          status("وصل الصوت إلى المحرك، لكن لم يتعرّف على كلمات. جرّب الاقتراب من الميكروفون وقراءة آية قصيرة.", true);
         }
       } catch (error) {
         console.error("Ratil Quran ASR error:", error);
@@ -148,7 +153,7 @@
     for (let i = 0; i < copy.length; i++) power += copy[i] * copy[i];
     const rms = Math.sqrt(power / Math.max(1, copy.length));
     const blockMs = copy.length / audioContext.sampleRate * 1000;
-    const speaking = rms > 0.009;
+    const speaking = rms > 0.0045;
 
     if (!speechStarted) {
       preRoll.push(copy);
