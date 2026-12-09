@@ -29,10 +29,10 @@ jobs:
           QURANLAB_WEB_KEY: ${{ secrets.QURANLAB_WEB_KEY }}
         run: |
           if [[ "$QURANLAB_WEB_KEY" == qlk_v1_* ]] && [[ "$QURANLAB_WEB_KEY" != *"..."* ]]; then
-            node -e 'const fs=require("fs"); const key=process.env.QURANLAB_WEB_KEY; fs.writeFileSync("tajweed-ai-config.js", "window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: " + JSON.stringify(key) + " });\\n");'
+            node -e 'const fs=require("fs"); fs.writeFileSync("tajweed-ai-config.js", "window.RATIL_TAJWEED_CONFIG = Object.freeze(" + JSON.stringify({key:process.env.QURANLAB_WEB_KEY}) + ");");'
           else
-            echo "Quran Lab key is missing or incomplete; deploying Ratil with audio tajweed analysis disabled."
-            printf '%s\\n' 'window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: "" });' > tajweed-ai-config.js
+            echo "Quran Lab key missing or incomplete; deploying without audio tajweed analysis."
+            printf '%s' 'window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: "" });' > tajweed-ai-config.js
           fi
 
       - name: Configure GitHub Pages
