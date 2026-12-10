@@ -273,7 +273,8 @@ function spawn(SR) {
       if (!res.isFinal) interim += res[0].transcript;
       else finalCandidates.push(alternatives);
     }
-    if ($("live") && interim.trim()) $("live").textContent = interim.trim();
+    const heard = (interim || candidates.join(" ")).trim();
+    if ($("live") && heard) $("live").textContent = heard;
     if (window.memOn) {
       if (window.memAttemptActive) {
         finalCandidates.forEach(items => {
@@ -285,17 +286,38 @@ function spawn(SR) {
       alignBest(candidates.map(t => t.split(/\s+/).map(norm).filter(Boolean)));
     }
   };
+  rec.onstart = () => msg("الميكروفون بدأ الاستماع. اقرأ آية قصيرة ثم انتظر ظهور الكلمات.");
+  rec.onaudiostart = () => msg("وصل صوت الميكروفون إلى المتصفح. ابدأ القراءة الآن.");
+  rec.onspeechstart = () => msg("رتّل يسمع صوتك الآن...");
+  rec.onnomatch = () => msg("وصل الصوت، لكن لم يتعرف المتصفح على كلمات واضحة. جرّب القراءة بوضوح وبسرعة أبطأ.", true);
+
   rec.onerror = e => {
+    console.error("Ratil speech recognition error:", e.error, e.message || "");
+    const fatal = e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture";
     if (e.error !== "no-speech" && e.error !== "aborted") {
-      msg(window.memOn
-        ? "تعذّر التعرف على التلاوة من الميكروفون (" + e.error + "). تحقق من إذن الميكروفون والإنترنت ثم أعد المحاولة."
-        : "Recognition error: " + e.error, true);
+      msg("مشكلة في التعرف الصوتي: " + e.error + (e.error === "network" ? " — تحقق من الإنترنت." : ""), true);
+    }
+    if (fatal) {
+      listening = false;
+      if ($("mic")) {
+        $("mic").textContent = "🎙 Start";
+        $("mic").classList.remove("rec");
+      }
     }
   };
-  
+
   rec.onend = () => {
     if (listening) {
-      try { spawn(SR); } catch (_) { stop(); }
+      try { spawn(SR); } catch (err) {
+        console.error("Ratil speech restart failed:", err);
+        stop();
+        msg("تعذّر إعادة تشغيل الاستماع: " + (err.message || err), true);
+      }
+    } else {
+      if ($("mic")) {
+        $("mic").textContent = "🎙 Start";
+        $("mic").classList.remove("rec");
+      }
     }
   };
   
