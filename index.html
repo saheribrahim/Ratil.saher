@@ -83,33 +83,11 @@
 <div id="legend" style="display:none"></div>
 
 
-<section id="tjAudioPanel" class="tj-audio-panel" style="display:none" aria-live="polite">
-  <div class="tj-audio-head">
-    <strong>تحليل التجويد الصوتي</strong>
-    <span id="tjAudioStatus">غير مفعّل</span>
-  </div>
-  <p id="tjAudioNote">فعّل محرك التجويد الصوتي بمفتاح Web من Quran Lab. لن تظهر أحكام خطأ أو صواب من غير معايرة موثوقة.</p>
-  <div id="tjAudioKeyBox" class="tj-audio-keybox">
-    <label for="tjAudioKey">مفتاح Quran Lab Web</label>
-    <input id="tjAudioKey" type="password" autocomplete="off" placeholder="qlk_v1_...">
-    <div class="tj-audio-actions">
-      <button id="tjAudioSave" type="button" class="primary">حفظ المفتاح على هذا المتصفح</button>
-      <button id="tjAudioClear" type="button">مسح المفتاح</button>
-    </div>
-    <small>للتفعيل لكل زوار الموقع، أضف المفتاح العام المقيّد بعنوان الموقع داخل tajweed-ai-config.js. المفتاح مخصص للويب وليس كلمة مرور.</small>
-  </div>
-  <div class="tj-audio-result">
-    <b>ما سمعه محرك التجويد</b>
-    <p id="tjAudioHeard">لم تبدأ جلسة تحليل بعد.</p>
-  </div>
-  <div class="tj-audio-result">
-    <b>الإشارات الصوتية التي وصلت</b>
-    <div id="tjAudioSignals" class="tj-audio-signals">ستظهر بعد إيقاف التلاوة.</div>
-  </div>
-  <p class="tj-audio-disclaimer">التحليل الآلي مساعد وقد يخطئ، ولا يُعد حكمًا شرعيًا ولا يغني عن معلّم متقن. الغنة والتفخيم لا يصدر لهما هذا الإصدار حكم نجاح أو خطأ.</p>
+<section id="tajweedPanel" class="tj-report" style="display:none" aria-live="polite">
+  <strong>أحكام التجويد في الآية</strong>
+  <p id="tajweedNote">فعّل ألوان التجويد لعرض الأحكام المستخرجة من نص الآية.</p>
+  <div id="tajweedRows"></div>
 </section>
-
-
 
 <div class="card"><div id="text"></div><div id="live"></div></div>
 
@@ -172,9 +150,6 @@
 
 
 <script src="data.js?v=20261204-word-spaces-v12"></script>
-<script src="https://web.quranlab.ai/4/loader.js" crossorigin="anonymous"></script>
-<script src="tajweed-ai-config.js?v=20261204-keyfix-2"></script>
-<script src="tajweed-ai.js?v=20261204-keyfix-2"></script>
 <!-- Local Whisper engine disabled: use the browser's built-in speech recognition fallback. -->
 
 <script src="core.js?v=20261209-browser-speech-fix-1"></script>
