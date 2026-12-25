@@ -226,14 +226,31 @@ function msg(t, err) {
 
 // بدء التعرف الصوتي
 let speechRestartTimer = null;
+let speechNoResultTimer = null;
 let speechFatal = false;
 let speechRestartCount = 0;
+let ratilMicStream = null;
+let ratilMicTrack = null;
 
 function setMicButton(active) {
   const button = $("mic");
   if (!button) return;
   button.textContent = active ? "⏹ Stop" : "🎙 Start";
   button.classList.toggle("rec", !!active);
+}
+
+function releaseRatilMic() {
+  if (speechNoResultTimer) {
+    clearTimeout(speechNoResultTimer);
+    speechNoResultTimer = null;
+  }
+  if (ratilMicStream) {
+    ratilMicStream.getTracks().forEach(track => {
+      try { track.stop(); } catch (_) {}
+    });
+  }
+  ratilMicStream = null;
+  ratilMicTrack = null;
 }
 
 function speechFailure(message) {
@@ -243,12 +260,44 @@ function speechFailure(message) {
     clearTimeout(speechRestartTimer);
     speechRestartTimer = null;
   }
+  releaseRatilMic();
   setMicButton(false);
   msg(message, true);
   render();
 }
 
-function start() {
+async function acquireRatilMic() {
+  if (ratilMicTrack && ratilMicTrack.readyState === "live") return ratilMicTrack;
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+    throw new Error("المتصفح لا يتيح getUserMedia. افتح الموقع من Chrome عبر HTTPS.");
+  }
+
+  ratilMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  ratilMicTrack = ratilMicStream.getAudioTracks()[0];
+
+  if (!ratilMicTrack || ratilMicTrack.readyState !== "live") {
+    releaseRatilMic();
+    throw new Error("لم يتم العثور على مسار صوت حي من الميكروفون.");
+  }
+
+  ratilMicTrack.onended = () => {
+    if (listening) speechFailure("انقطع اتصال الميكروفون أثناء القراءة. افحص جهاز الإدخال ثم اضغط Start.");
+  };
+
+  return ratilMicTrack;
+}
+
+function armSpeechNoResultNotice() {
+  if (speechNoResultTimer) clearTimeout(speechNoResultTimer);
+  speechNoResultTimer = setTimeout(() => {
+    if (listening && !speechFatal) {
+      msg("الميكروفون متصل وتم التقاط الصوت، لكن خدمة التعرّف لم تُرجع كلمات بعد. قد تكون خدمة التعرف في المتصفح متأخرة أو غير متاحة.", true);
+    }
+  }, 12000);
+}
+
+async function start() {
   if (listening) return;
 
   if (speechRestartTimer) {
@@ -276,11 +325,32 @@ function start() {
     return;
   }
 
-  msg("جارٍ تشغيل الاستماع. اسمح للمتصفح باستخدام الميكروفون ثم ابدأ القراءة.");
-  spawn(SR);
+  msg("جاري الاتصال بالميكروفون...");
+  try {
+    const audioTrack = await acquireRatilMic();
+    // قد يكون المستخدم أوقف الاستماع أثناء ظهور نافذة إذن الميكروفون.
+    if (!listening) {
+      releaseRatilMic();
+      return;
+    }
+    msg("تم توصيل الميكروفون. جاري تشغيل التعرّف الصوتي...");
+    spawn(SR, audioTrack);
+  } catch (error) {
+    console.error("Ratil microphone acquisition failed:", error);
+    const name = error && error.name;
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+      speechFailure("المتصفح رفض إذن الميكروفون. اسمح للموقع باستخدامه من إعدادات Chrome.");
+    } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      speechFailure("لم يتم العثور على ميكروفون متصل بالجهاز.");
+    } else if (name === "NotReadableError" || name === "TrackStartError") {
+      speechFailure("الميكروفون موجود لكنه مستخدم أو محجوب من برنامج آخر.");
+    } else {
+      speechFailure("تعذّر فتح الميكروفون: " + (error && error.message ? error.message : String(error)));
+    }
+  }
 }
 
-function spawn(SR) {
+function spawn(SR, audioTrack) {
   if (!listening || speechFatal) return;
 
   baseSt = st.slice();
@@ -303,6 +373,7 @@ function spawn(SR) {
 
   instance.onresult = event => {
     const heardParts = [];
+    let gotText = false;
 
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const result = event.results[i];
@@ -314,7 +385,6 @@ function spawn(SR) {
       }
 
       if (result.isFinal) {
-        // لا نُصحّح ولا نلوّن من التخمين المؤقت؛ نعتمد فقط على المقطع النهائي.
         if (window.memOn) {
           if (window.memAttemptActive && typeof window.memHandleCandidates === "function") {
             window.memHandleCandidates(alternatives);
@@ -322,14 +392,19 @@ function spawn(SR) {
             window.memHandleTranscript(alternatives[0] || "");
           }
         } else if (alternatives.length) {
-          alignBest(alternatives.map(text => text.split(/\s+/).map(norm).filter(Boolean)));
+          alignBest(alternatives.map(text => text.split(/\\s+/).map(norm).filter(Boolean)));
         }
-
-        if (alternatives[0]) heardParts.push(alternatives[0]);
-      } else if (alternatives[0]) {
-        // عرض حي فقط، من غير تغيير حالة الكلمات.
-        heardParts.push(alternatives[0]);
       }
+
+      if (alternatives[0]) {
+        heardParts.push(alternatives[0]);
+        gotText = true;
+      }
+    }
+
+    if (gotText && speechNoResultTimer) {
+      clearTimeout(speechNoResultTimer);
+      speechNoResultTimer = null;
     }
 
     const heard = heardParts.join(" ").trim();
@@ -337,16 +412,28 @@ function spawn(SR) {
   };
 
   instance.onstart = () => {
-    if (listening) msg("بدأت خدمة الاستماع. اقرأ الآن.");
+    if (listening) msg("بدأ التعرف الصوتي. اقرأ الآن.");
   };
   instance.onaudiostart = () => {
-    if (listening) msg("الميكروفون متصل بالمتصفح. ابدأ التلاوة.");
+    if (listening) msg("تم توصيل مسار الصوت من الميكروفون إلى خدمة التعرف.");
+  };
+  instance.onsoundstart = () => {
+    if (listening) {
+      msg("تم التقاط صوت من الميكروفون. جاري تحويله إلى كلمات...");
+      armSpeechNoResultNotice();
+    }
   };
   instance.onspeechstart = () => {
-    if (listening) msg("تم التقاط صوتك. جارٍ تحويله إلى كلمات...");
+    if (listening) {
+      msg("تم اكتشاف كلام. جاري التعرف على الكلمات...");
+      armSpeechNoResultNotice();
+    }
+  };
+  instance.onspeechend = () => {
+    if (listening && !speechNoResultTimer) armSpeechNoResultNotice();
   };
   instance.onnomatch = () => {
-    if (listening) msg("وصل صوت، لكن خدمة التعرّف لم تستخرج كلمات واضحة. جرّب القراءة بوضوح وبسرعة أبطأ.", true);
+    if (listening) msg("تم التقاط الصوت، لكن محرك المتصفح لم يتعرف على كلمات واضحة.", true);
   };
 
   instance.onerror = event => {
@@ -355,20 +442,20 @@ function spawn(SR) {
 
     if (error === "aborted") return;
     if (error === "no-speech") {
-      if (listening) msg("لم ألتقط كلامًا واضحًا بعد. ابدأ القراءة، وسيحاول رتّل الاستماع مجددًا.");
+      if (listening) msg("الميكروفون متصل، لكن لم يتم اكتشاف كلام. اقرأ بالقرب من الميكروفون.");
       return;
     }
 
     if (error === "not-allowed" || error === "service-not-allowed") {
-      speechFailure("المتصفح منع خدمة التعرّف الصوتي. راجع إذن الميكروفون وإعدادات الموقع في Chrome.");
+      speechFailure("خدمة التعرف الصوتي رفضت التشغيل. راجع أذونات الميكروفون في المتصفح.");
     } else if (error === "audio-capture") {
-      speechFailure("خدمة التعرّف لا تستطيع الوصول إلى جهاز الميكروفون. اختر الميكروفون الصحيح في إعدادات Windows وChrome.");
+      speechFailure("خدمة التعرف لم تستطع استخدام مسار الميكروفون.");
     } else if (error === "network") {
-      speechFailure("الميكروفون قد يكون متصلًا، لكن خدمة تحويل الصوت إلى نص أعادت خطأ اتصال (network). لا يمكن استخراج الكلمات حتى تستجيب الخدمة.");
+      speechFailure("تم توصيل الميكروفون، لكن خدمة تحويل الصوت إلى نص فشلت بسبب الاتصال بالشبكة.");
     } else if (error === "language-not-supported") {
-      speechFailure("خدمة التعرّف في المتصفح لا تدعم إعداد اللغة العربية الحالي.");
+      speechFailure("خدمة التعرف لا تدعم اللغة العربية المحددة على هذا المتصفح.");
     } else {
-      speechFailure("حدث خطأ في خدمة التعرّف الصوتي: " + error);
+      speechFailure("حدث خطأ في خدمة التعرف الصوتي: " + error);
     }
   };
 
@@ -381,18 +468,28 @@ function spawn(SR) {
       return;
     }
 
-    // Chrome قد ينهي الجلسة تلقائيًا؛ أعد تشغيلها بتأخير، ولا تكرر أخطاء الشبكة/الأذونات.
-    const delay = Math.min(400 + speechRestartCount * 250, 1600);
+    if (!audioTrack || audioTrack.readyState !== "live") {
+      speechFailure("انتهى مسار الميكروفون. اضغط Start لتوصيله من جديد.");
+      return;
+    }
+
+    const delay = Math.min(500 + speechRestartCount * 300, 1800);
     speechRestartCount++;
     if (speechRestartTimer) clearTimeout(speechRestartTimer);
     speechRestartTimer = setTimeout(() => {
       speechRestartTimer = null;
-      if (listening && !speechFatal && !rec) spawn(SR);
+      if (listening && !speechFatal && !rec) spawn(SR, audioTrack);
     }, delay);
   };
 
   try {
-    instance.start();
+    // Chrome 135+ يقبل مسار الميكروفون مباشرة بدل اختيار جهاز إدخال مستقل.
+    try {
+      instance.start(audioTrack);
+    } catch (trackError) {
+      console.warn("SpeechRecognition audioTrack input failed; trying default mic:", trackError);
+      instance.start();
+    }
   } catch (error) {
     console.error("Ratil speech start failed:", error);
     speechFailure("تعذّر بدء خدمة الاستماع: " + (error.message || error));
@@ -419,6 +516,7 @@ function stop() {
     try { current.stop(); } catch (_) {}
   }
 
+  releaseRatilMic();
   setMicButton(false);
   render();
   if (pos >= words.length) msg("Finished. Tap Reset to try again.");
