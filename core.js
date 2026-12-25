@@ -225,122 +225,201 @@ function msg(t, err) {
 }
 
 // بدء التعرف الصوتي
-function start() {
-  listening = true;
-  if ($("mic")) {
-    $("mic").textContent = "⏹ Stop";
-    $("mic").classList.add("rec");
+let speechRestartTimer = null;
+let speechFatal = false;
+let speechRestartCount = 0;
+
+function setMicButton(active) {
+  const button = $("mic");
+  if (!button) return;
+  button.textContent = active ? "⏹ Stop" : "🎙 Start";
+  button.classList.toggle("rec", !!active);
+}
+
+function speechFailure(message) {
+  speechFatal = true;
+  listening = false;
+  if (speechRestartTimer) {
+    clearTimeout(speechRestartTimer);
+    speechRestartTimer = null;
   }
+  setMicButton(false);
+  msg(message, true);
+  render();
+}
+
+function start() {
+  if (listening) return;
+
+  if (speechRestartTimer) {
+    clearTimeout(speechRestartTimer);
+    speechRestartTimer = null;
+  }
+  speechFatal = false;
+  speechRestartCount = 0;
+  listening = true;
+  setMicButton(true);
+
   if (window.RatilQuranAI) {
     msg("جارٍ تشغيل نموذج التعرّف القرآني على جهازك...");
     window.RatilQuranAI.start().catch(error => {
-      console.error(error);
+      console.error("Ratil Quran AI start failed:", error);
       if (listening) stop();
       msg(error && error.message ? error.message : "تعذّر تشغيل نموذج التعرّف القرآني.", true);
     });
     return;
   }
+
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
-    listening = false;
-    msg("التعرّف الصوتي غير مدعوم في هذا المتصفح.", true);
+    speechFailure("التعرّف الصوتي غير متاح في هذا المتصفح. افتح رتّل بآخر إصدار من Chrome.");
     return;
   }
-  msg("Listening… start reciting.");
+
+  msg("جارٍ تشغيل الاستماع. اسمح للمتصفح باستخدام الميكروفون ثم ابدأ القراءة.");
   spawn(SR);
 }
 
 function spawn(SR) {
+  if (!listening || speechFatal) return;
+
   baseSt = st.slice();
   basePos = pos;
-  rec = new SR();
-  rec.lang = "ar-SA";
-  rec.continuous = true;
-  rec.interimResults = true;
-  rec.maxAlternatives = 3;
-  
-  rec.onresult = e => {
-    let interim = "";
-    let candidates = [];
-    let finalCandidates = [];
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const res = e.results[i];
-      const alternatives = [];
-      for (let k = 0; k < res.length; k++) {
-        candidates.push(res[k].transcript);
-        alternatives.push(res[k].transcript);
-      }
-      if (!res.isFinal) interim += res[0].transcript;
-      else finalCandidates.push(alternatives);
-    }
-    const heard = (interim || candidates.join(" ")).trim();
-    if ($("live") && heard) $("live").textContent = heard;
-    if (window.memOn) {
-      if (window.memAttemptActive) {
-        finalCandidates.forEach(items => {
-          if (typeof window.memHandleCandidates === "function") window.memHandleCandidates(items);
-          else if (typeof window.memHandleTranscript === "function") window.memHandleTranscript(items[0] || "");
-        });
-      }
-    } else {
-      alignBest(candidates.map(t => t.split(/\s+/).map(norm).filter(Boolean)));
-    }
-  };
-  rec.onstart = () => msg("الميكروفون بدأ الاستماع. اقرأ آية قصيرة ثم انتظر ظهور الكلمات.");
-  rec.onaudiostart = () => msg("وصل صوت الميكروفون إلى المتصفح. ابدأ القراءة الآن.");
-  rec.onspeechstart = () => msg("رتّل يسمع صوتك الآن...");
-  rec.onnomatch = () => msg("وصل الصوت، لكن لم يتعرف المتصفح على كلمات واضحة. جرّب القراءة بوضوح وبسرعة أبطأ.", true);
 
-  rec.onerror = e => {
-    console.error("Ratil speech recognition error:", e.error, e.message || "");
-    const fatal = e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "audio-capture";
-    if (e.error !== "no-speech" && e.error !== "aborted") {
-      msg("مشكلة في التعرف الصوتي: " + e.error + (e.error === "network" ? " — تحقق من الإنترنت." : ""), true);
-    }
-    if (fatal) {
-      listening = false;
-      if ($("mic")) {
-        $("mic").textContent = "🎙 Start";
-        $("mic").classList.remove("rec");
-      }
-    }
-  };
-
-  rec.onend = () => {
-    if (listening) {
-      try { spawn(SR); } catch (err) {
-        console.error("Ratil speech restart failed:", err);
-        stop();
-        msg("تعذّر إعادة تشغيل الاستماع: " + (err.message || err), true);
-      }
-    } else {
-      if ($("mic")) {
-        $("mic").textContent = "🎙 Start";
-        $("mic").classList.remove("rec");
-      }
-    }
-  };
-  
+  let instance;
   try {
-    rec.start();
-  } catch (err) {
-    msg("Couldn’t start the microphone: " + err.message, true);
-    stop();
+    instance = new SR();
+  } catch (error) {
+    console.error("Ratil speech constructor failed:", error);
+    speechFailure("تعذّر إنشاء خدمة التعرّف الصوتي: " + (error.message || error));
+    return;
   }
+
+  rec = instance;
+  instance.lang = "ar-SA";
+  instance.continuous = true;
+  instance.interimResults = true;
+  instance.maxAlternatives = 3;
+
+  instance.onresult = event => {
+    const heardParts = [];
+
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const result = event.results[i];
+      const alternatives = [];
+
+      for (let k = 0; k < result.length; k++) {
+        const transcript = String(result[k].transcript || "").trim();
+        if (transcript) alternatives.push(transcript);
+      }
+
+      if (result.isFinal) {
+        // لا نُصحّح ولا نلوّن من التخمين المؤقت؛ نعتمد فقط على المقطع النهائي.
+        if (window.memOn) {
+          if (window.memAttemptActive && typeof window.memHandleCandidates === "function") {
+            window.memHandleCandidates(alternatives);
+          } else if (window.memAttemptActive && typeof window.memHandleTranscript === "function") {
+            window.memHandleTranscript(alternatives[0] || "");
+          }
+        } else if (alternatives.length) {
+          alignBest(alternatives.map(text => text.split(/\s+/).map(norm).filter(Boolean)));
+        }
+
+        if (alternatives[0]) heardParts.push(alternatives[0]);
+      } else if (alternatives[0]) {
+        // عرض حي فقط، من غير تغيير حالة الكلمات.
+        heardParts.push(alternatives[0]);
+      }
+    }
+
+    const heard = heardParts.join(" ").trim();
+    if ($("live") && heard) $("live").textContent = heard;
+  };
+
+  instance.onstart = () => {
+    if (listening) msg("بدأت خدمة الاستماع. اقرأ الآن.");
+  };
+  instance.onaudiostart = () => {
+    if (listening) msg("الميكروفون متصل بالمتصفح. ابدأ التلاوة.");
+  };
+  instance.onspeechstart = () => {
+    if (listening) msg("تم التقاط صوتك. جارٍ تحويله إلى كلمات...");
+  };
+  instance.onnomatch = () => {
+    if (listening) msg("وصل صوت، لكن خدمة التعرّف لم تستخرج كلمات واضحة. جرّب القراءة بوضوح وبسرعة أبطأ.", true);
+  };
+
+  instance.onerror = event => {
+    const error = event && event.error ? event.error : "unknown";
+    console.error("Ratil speech recognition error:", error, event && event.message ? event.message : "");
+
+    if (error === "aborted") return;
+    if (error === "no-speech") {
+      if (listening) msg("لم ألتقط كلامًا واضحًا بعد. ابدأ القراءة، وسيحاول رتّل الاستماع مجددًا.");
+      return;
+    }
+
+    if (error === "not-allowed" || error === "service-not-allowed") {
+      speechFailure("المتصفح منع خدمة التعرّف الصوتي. راجع إذن الميكروفون وإعدادات الموقع في Chrome.");
+    } else if (error === "audio-capture") {
+      speechFailure("خدمة التعرّف لا تستطيع الوصول إلى جهاز الميكروفون. اختر الميكروفون الصحيح في إعدادات Windows وChrome.");
+    } else if (error === "network") {
+      speechFailure("الميكروفون قد يكون متصلًا، لكن خدمة تحويل الصوت إلى نص أعادت خطأ اتصال (network). لا يمكن استخراج الكلمات حتى تستجيب الخدمة.");
+    } else if (error === "language-not-supported") {
+      speechFailure("خدمة التعرّف في المتصفح لا تدعم إعداد اللغة العربية الحالي.");
+    } else {
+      speechFailure("حدث خطأ في خدمة التعرّف الصوتي: " + error);
+    }
+  };
+
+  instance.onend = () => {
+    if (rec === instance) rec = null;
+
+    if (!listening || speechFatal) {
+      setMicButton(false);
+      render();
+      return;
+    }
+
+    // Chrome قد ينهي الجلسة تلقائيًا؛ أعد تشغيلها بتأخير، ولا تكرر أخطاء الشبكة/الأذونات.
+    const delay = Math.min(400 + speechRestartCount * 250, 1600);
+    speechRestartCount++;
+    if (speechRestartTimer) clearTimeout(speechRestartTimer);
+    speechRestartTimer = setTimeout(() => {
+      speechRestartTimer = null;
+      if (listening && !speechFatal && !rec) spawn(SR);
+    }, delay);
+  };
+
+  try {
+    instance.start();
+  } catch (error) {
+    console.error("Ratil speech start failed:", error);
+    speechFailure("تعذّر بدء خدمة الاستماع: " + (error.message || error));
+  }
+
   render();
 }
 
 function stop() {
   listening = false;
+  if (speechRestartTimer) {
+    clearTimeout(speechRestartTimer);
+    speechRestartTimer = null;
+  }
+
   if (window.RatilQuranAI) window.RatilQuranAI.stop();
-  if (rec) {
-    rec.onend = null;
-    try { rec.stop(); } catch (_) {}
+
+  const current = rec;
+  rec = null;
+  if (current) {
+    current.onend = null;
+    current.onerror = null;
+    current.onresult = null;
+    try { current.stop(); } catch (_) {}
   }
-  if ($("mic")) {
-    $("mic").textContent = "🎙 Start";
-    $("mic").classList.remove("rec");
-  }
+
+  setMicButton(false);
   render();
   if (pos >= words.length) msg("Finished. Tap Reset to try again.");
 }
