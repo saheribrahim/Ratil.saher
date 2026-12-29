@@ -7,6 +7,21 @@ on:
       - "package.json"
       - "capacitor.config.json"
       - ".github/workflows/android-apk.yml"
+      - "index.html"
+      - "style.css"
+      - "core.js"
+      - "memorization.js"
+      - "recognition.js"
+      - "library.js"
+      - "data.js"
+      - "main.js"
+      - "audio.js"
+      - "auth.js"
+      - "tajweed.js"
+      - "quran-ai.js"
+      - "quran-ai.html"
+      - "models/**"
+      - "vendor/**"
 
 permissions:
   contents: read
@@ -32,8 +47,20 @@ jobs:
       - name: Install Capacitor
         run: npm install
 
-      - name: Prepare web assets directory
-        run: mkdir -p www
+      - name: Package the complete local Ratil website
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf www
+          mkdir -p www
+          cp index.html style.css core.js memorization.js recognition.js library.js data.js main.js audio.js auth.js tajweed.js quran-ai.js quran-ai.html favicon.png favicon.svg www/
+          cp -a models vendor www/
+          test -s www/index.html
+          test -s www/core.js
+          test -s www/models/whisper-base-ar-quran-onnx/onnx/encoder_model_quantized.onnx
+          test -s www/vendor/transformers/transformers.min.js
+          echo "Packaged local Ratil assets:"
+          du -sh www
 
       - name: Add Android platform
         run: npx cap add android
@@ -41,7 +68,7 @@ jobs:
       - name: Sync Android project
         run: npx cap sync android
 
-      - name: Add microphone permission
+      - name: Add Android microphone permission
         run: |
           python3 - <<'PY'
           from pathlib import Path
