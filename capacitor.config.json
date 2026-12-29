@@ -3,8 +3,7 @@
   "appName": "Ratil",
   "webDir": "www",
   "server": {
-    "url": "https://saheribrahim.github.io/Ratil.saher/",
-    "cleartext": false,
+    "androidScheme": "https",
     "allowNavigation": [
       "saheribrahim.github.io",
       "*.supabase.co",
