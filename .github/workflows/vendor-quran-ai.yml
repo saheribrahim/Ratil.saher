@@ -28,6 +28,32 @@ jobs:
         with:
           node-version: 20
 
+      - name: Check out Quran Muaalem web engine
+        uses: actions/checkout@v4
+        with:
+          repository: obadx/quran-muaalem
+          ref: main
+          path: .upstream/quran-muaalem
+
+      - name: Package specialized Hafs phoneme and tajweed engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC="$GITHUB_WORKSPACE/.upstream/quran-muaalem/web"
+          test -s "$SRC/index.html"
+          test -s "$SRC/inference.js"
+          test -s "$SRC/quran.js"
+          test -s "$SRC/data/manifest.json"
+          python3 "$SRC/tools/update_quran_transcript.py" --from-manifest --wheel-only
+          rm -rf "$GITHUB_WORKSPACE/teacher"
+          mkdir -p "$GITHUB_WORKSPACE/teacher"
+          cp -a "$SRC/." "$GITHUB_WORKSPACE/teacher/"
+          cp "$GITHUB_WORKSPACE/.upstream/quran-muaalem/LICENSE" "$GITHUB_WORKSPACE/teacher/LICENSE"
+          cp "$GITHUB_WORKSPACE/.upstream/quran-muaalem/NOTICE" "$GITHUB_WORKSPACE/teacher/NOTICE"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/prepare-teacher.py"
+          test -s "$GITHUB_WORKSPACE/teacher/data/quran_transcript-$(python3 -c 'import json;print(json.load(open("teacher/data/manifest.json"))["version"])')-py3-none-any.whl"
+          du -sh "$GITHUB_WORKSPACE/teacher"
+
       - name: Vendor Transformers.js and its ONNX WebAssembly runtime
         shell: bash
         run: |
@@ -96,7 +122,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add vendor/transformers models/whisper-base-ar-quran-onnx
+          git add vendor/transformers models/whisper-base-ar-quran-onnx teacher
           # A manual rerun is safe: if all assets are already current, finish successfully.
           if git diff --cached --quiet; then
             echo "All Quran AI runtime and model assets are already up to date."
