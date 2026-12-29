@@ -35,6 +35,25 @@ jobs:
             printf '%s' 'window.RATIL_TAJWEED_CONFIG = Object.freeze({ key: "" });' > tajweed-ai-config.js
           fi
 
+      - name: Verify specialized Quran Muaalem engine package
+        run: |
+          set -euo pipefail
+          test -s teacher/index.html
+          test -s teacher/app.js
+          test -s teacher/inference.js
+          test -s teacher/quran.js
+          test -s teacher/LICENSE
+          test -s teacher/NOTICE
+          test -s teacher/data/manifest.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("teacher/data/manifest.json").read_text())
+          wheel = Path("teacher/data") / manifest["wheel"]
+          assert wheel.is_file() and wheel.stat().st_size > 100000, wheel
+          print("Quran Muaalem engine ready:", manifest["version"], wheel.stat().st_size)
+          PY
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
