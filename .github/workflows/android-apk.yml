@@ -22,6 +22,9 @@ on:
       - "quran-ai.html"
       - "models/**"
       - "vendor/**"
+      - "teacher/**"
+      - ".github/scripts/prepare-teacher.py"
+      - ".github/workflows/vendor-quran-ai.yml"
 
 permissions:
   contents: read
@@ -55,6 +58,9 @@ jobs:
           mkdir -p www
           cp index.html style.css core.js memorization.js recognition.js library.js data.js main.js audio.js auth.js tajweed.js quran-ai.js quran-ai.html favicon.png favicon.svg www/
           cp -a models vendor www/
+          test -s teacher/index.html
+          cp -a teacher www/teacher
+          test -s www/teacher/index.html
           test -s www/index.html
           test -s www/core.js
           test -s www/models/whisper-base-ar-quran-onnx/onnx/encoder_model_quantized.onnx
