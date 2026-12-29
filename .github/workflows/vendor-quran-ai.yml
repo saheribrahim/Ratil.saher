@@ -130,4 +130,7 @@ jobs:
           fi
           # Do not run whitespace checks on vendored third-party binaries/runtime files.
           git commit -m "Vendor Quran AI model and browser runtime"
+          # Other workflows may update main while the large model files are downloading.
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
