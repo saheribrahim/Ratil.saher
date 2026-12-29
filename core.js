@@ -369,7 +369,7 @@ function spawn(SR, audioTrack) {
   instance.lang = "ar-SA";
   instance.continuous = true;
   instance.interimResults = true;
-  instance.maxAlternatives = 3;
+  instance.maxAlternatives = 1; // لا تطلب بدائل قد تطابق القرآن بالتخمين.
 
   instance.onresult = event => {
     const heardParts = [];
@@ -377,28 +377,32 @@ function spawn(SR, audioTrack) {
 
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const result = event.results[i];
-      const alternatives = [];
+      const primary = result && result[0];
+      const transcript = String(primary && primary.transcript || "").trim();
+      if (!transcript) continue;
 
-      for (let k = 0; k < result.length; k++) {
-        const transcript = String(result[k].transcript || "").trim();
-        if (transcript) alternatives.push(transcript);
+      heardParts.push(transcript);
+      gotText = true;
+
+      if (!result.isFinal) continue;
+
+      // استخدم أفضل نتيجة واحدة فقط؛ لا تختَر بديلًا لأنه يشبه نص الآية.
+      const confidence = Number(primary.confidence);
+      const hasConfidence = Number.isFinite(confidence) && confidence > 0;
+      const confidenceTooLow = hasConfidence && confidence < 0.55;
+
+      if (confidenceTooLow) {
+        msg("سمعت كلمة غير مؤكدة (" + Math.round(confidence * 100) + "%). لم أحسبها صحيحة؛ أعد قراءتها بوضوح.", true);
+        continue;
       }
 
-      if (result.isFinal) {
-        if (window.memOn) {
-          if (window.memAttemptActive && typeof window.memHandleCandidates === "function") {
-            window.memHandleCandidates(alternatives);
-          } else if (window.memAttemptActive && typeof window.memHandleTranscript === "function") {
-            window.memHandleTranscript(alternatives[0] || "");
-          }
-        } else if (alternatives.length) {
-          alignBest(alternatives.map(text => text.split(/\\s+/).map(norm).filter(Boolean)));
+      if (window.memOn) {
+        if (window.memAttemptActive && typeof window.memHandleTranscript === "function") {
+          window.memHandleTranscript(transcript);
         }
-      }
-
-      if (alternatives[0]) {
-        heardParts.push(alternatives[0]);
-        gotText = true;
+      } else {
+        const tokens = transcript.split(/\\s+/).map(norm).filter(Boolean);
+        if (tokens.length) alignBest([tokens]);
       }
     }
 
