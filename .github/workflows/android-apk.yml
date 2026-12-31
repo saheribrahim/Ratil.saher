@@ -92,13 +92,13 @@ jobs:
           gradle = Path("android/app/build.gradle")
           source = gradle.read_text()
           source, code_count = re.subn(
-              r"(?m)^(\\s*versionCode\\s+)\\d+\\s*$",
+              r"(?m)^(\s*versionCode\s+)\d+\s*$",
               lambda match: match.group(1) + str(version_code),
               source,
               count=1,
           )
           source, name_count = re.subn(
-              r"""(?m)^([ \\t]*versionName[ \\t]+)(['"])[^'"]+\\2[ \\t]*$""",
+              r"""(?m)^([ \t]*versionName[ \t]+)(['"])[^'"]+\2[ \t]*$""",
               lambda match: match.group(1) + '"' + version + '"',
               source,
               count=1,
