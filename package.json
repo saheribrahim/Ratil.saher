@@ -1,6 +1,6 @@
 {
   "name": "ratil-android",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Ratil Quran recitation app Android wrapper",
   "scripts": {
