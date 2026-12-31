@@ -74,13 +74,51 @@ jobs:
       - name: Sync Android project
         run: npx cap sync android
 
+      - name: Set Android version from package.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          version = json.loads(Path("package.json").read_text())["version"]
+          parts = [int(part) for part in version.split(".")]
+          if len(parts) != 3:
+              raise SystemExit(f"Expected semantic version MAJOR.MINOR.PATCH, got {version}")
+          major, minor, patch = parts
+          version_code = major * 10000 + minor * 100 + patch
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          source, code_count = re.subn(
+              r"(?m)^(\\s*versionCode\\s+)\\d+\\s*$",
+              lambda match: match.group(1) + str(version_code),
+              source,
+              count=1,
+          )
+          source, name_count = re.subn(
+              r"""(?m)^([ \\t]*versionName[ \\t]+)(['"])[^'"]+\\2[ \\t]*$""",
+              lambda match: match.group(1) + '"' + version + '"',
+              source,
+              count=1,
+          )
+          if code_count != 1 or name_count != 1:
+              raise SystemExit(
+                  f"Could not set Android version in {gradle}: "
+                  f"versionCode matches={code_count}, versionName matches={name_count}"
+              )
+          gradle.write_text(source)
+          print(f"Android versionName={version}, versionCode={version_code}")
+          PY
+
       - name: Add Android microphone permission
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
-          permission = '    <uses-permission android:name="android.permission.RECORD_AUDIO" />' + "\\n"
+          permission = '    <uses-permission android:name="android.permission.RECORD_AUDIO" />' + chr(10)
           if "android.permission.RECORD_AUDIO" not in s:
               s = s.replace("<application", permission + "    <application", 1)
               p.write_text(s)
